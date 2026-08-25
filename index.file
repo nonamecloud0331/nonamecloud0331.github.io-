@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>역전파(Backpropagation) - 코딩 동아리</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Noto Sans KR', 'Inter', sans-serif;
+            background-color: #0f172a; /* Slate 900 */
+            color: #f8fafc; /* Slate 50 */
+            overflow-x: hidden;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* Animations */
+        .fade-in {
+            animation: fadeIn 0.5s ease-in-out forwards;
+        }
+        
+        .slide-up {
+            animation: slideUp 0.5s ease-out forwards;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Glassmorphism utilities */
+        .glass {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .section-content {
+            display: none;
+        }
+        .section-content.active {
+            display: block;
+            animation: fadeIn 0.4s ease-out;
+        }
+
+        /* Image gallery grid */
+        .masonry-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 1.5rem;
+        }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+    <!-- Login Screen -->
+    <div id="login-screen" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900 transition-opacity duration-500">
+        <div class="glass p-8 rounded-2xl shadow-2xl w-full max-w-md mx-4 text-center slide-up">
+            <div class="w-20 h-20 bg-indigo-500 rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg shadow-indigo-500/50">
+                <i class="fas fa-network-wired text-3xl text-white"></i>
+            </div>
+            <h1 class="text-3xl font-bold mb-2 tracking-tight">역전파</h1>
+            <p class="text-slate-400 mb-8 font-light">코딩 동아리 전용 아카이브</p>
+            
+            <form id="login-form" class="space-y-4">
+                <div class="relative">
+                    <i class="fas fa-lock absolute left-4 top-1/2 transform -translate-y-1/2 text-slate-400"></i>
+                    <input type="password" id="password-input" placeholder="비밀번호를 입력하세요" 
+                           class="w-full bg-slate-800 border border-slate-700 rounded-xl py-3 pl-12 pr-4 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all">
+                </div>
+                <p id="login-error" class="text-red-400 text-sm hidden text-left pl-2"><i class="fas fa-exclamation-circle mr-1"></i>비밀번호가 일치하지 않습니다.</p>
+                <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-xl transition-colors shadow-lg shadow-indigo-600/30">
+                    입장하기
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Main Application (Hidden by default) -->
+    <div id="main-app" class="hidden flex-col min-h-screen">
+        
+        <!-- Navigation Bar -->
+        <nav class="glass sticky top-0 z-40 px-4 py-4 md:px-8">
+            <div class="max-w-7xl mx-auto flex justify-between items-center">
+                <div class="flex items-center gap-3 cursor-pointer" onclick="switchTab('home')">
+                    <div class="w-10 h-10 bg-indigo-500 rounded-lg flex items-center justify-center shadow-lg shadow-indigo-500/40">
+                        <i class="fas fa-network-wired text-white"></i>
+                    </div>
+                    <span class="text-xl font-bold tracking-wider">역전파</span>
+                </div>
+                
+                <!-- Desktop Menu -->
+                <div class="hidden md:flex space-x-1 border border-slate-700 rounded-full p-1 bg-slate-800/50">
+                    <button class="nav-btn active px-5 py-2 rounded-full text-sm font-medium transition-all" data-target="home">홈</button>
+                    <button class="nav-btn px-5 py-2 rounded-full text-sm font-medium text-slate-400 hover:text-white transition-all" data-target="posters">포스터</button>
+                    <button class="nav-btn px-5 py-2 rounded-full text-sm font-medium text-slate-400 hover:text-white transition-all" data-target="links">지원/출석</button>
+                    <button class="nav-btn px-5 py-2 rounded-full text-sm font-medium text-slate-400 hover:text-white transition-all" data-target="activities">활동 기록</button>
+                    <button class="nav-btn px-5 py-2 rounded-full text-sm font-medium text-slate-400 hover:text-white transition-all" data-target="resources">자료실</button>
+                </div>
+
+                <!-- Mobile Menu Button -->
+                <button id="mobile-menu-btn" class="md:hidden text-slate-300 hover:text-white focus:outline-none">
+                    <i class="fas fa-bars text-2xl"></i>
+                </button>
+            </div>
+            
+            <!-- Mobile Menu Dropdown -->
+            <div id="mobile-menu" class="hidden md:hidden mt-4 bg-slate-800 rounded-xl border border-slate-700 overflow-hidden">
+                <div class="flex flex-col">
+                    <button class="mobile-nav-btn py-3 px-4 text-left border-b border-slate-700 hover:bg-slate-700 active" data-target="home">홈</button>
+                    <button class="mobile-nav-btn py-3 px-4 text-left border-b border-slate-700 hover:bg-slate-700" data-target="posters">포스터</button>
+                    <button class="mobile-nav-btn py-3 px-4 text-left border-b border-slate-700 hover:bg-slate-700" data-target="links">지원/출석</button>
+                    <button class="mobile-nav-btn py-3 px-4 text-left border-b border-slate-700 hover:bg-slate-700" data-target="activities">활동 기록</button>
+                    <button class="mobile-nav-btn py-3 px-4 text-left hover:bg-slate-700" data-target="resources">자료실</button>
+                </div>
+            </div>
+        </nav>
+
+        <!-- Content Area -->
+        <main class="flex-grow max-w-7xl mx-auto w-full p-4 md:p-8">
+            
+            <!-- Home Section -->
+            <section id="home" class="section-content active">
+                <div class="glass rounded-3xl p-8 md:p-16 text-center relative overflow-hidden">
+                    <div class="absolute -top-24 -right-24 w-64 h-64 bg-indigo-600 rounded-full mix-blend-multiply filter blur-3xl opacity-20"></div>
+                    <div class="absolute -bottom-24 -left-24 w-64 h-64 bg-purple-600 rounded-full mix-blend-multiply filter blur-3xl opacity-20"></div>
+                    
+                    <h2 class="text-4xl md:text-6xl font-bold mb-6 bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-purple-400">
+                        Welcome to 역전파
+                    </h2>
+                    <p class="text-lg md:text-xl text-slate-300 mb-10 max-w-2xl mx-auto leading-relaxed">
+                        우리는 한계에 부딪혀도 다시 돌아가(Backpropagation) 오차를 줄이고 성장하는 코딩 동아리입니다. 우리의 모든 프로젝트와 추억을 이곳에 기록합니다.
+                    </p>
+                    <div class="flex flex-wrap justify-center gap-4">
+                        <button onclick="switchTab('activities')" class="bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-3 rounded-full font-semibold transition-transform transform hover:scale-105 shadow-lg shadow-indigo-600/30">
+                            추억 보러가기
+                        </button>
+                        <button onclick="switchTab('links')" class="bg-slate-700 hover:bg-slate-600 text-white px-8 py-3 rounded-full font-semibold transition-transform transform hover:scale-105">
+                            출석 체크
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-8">
+                    <div class="glass p-6 rounded-2xl border-t-4 border-indigo-500">
+                        <i class="fas fa-code text-3xl text-indigo-400 mb-4"></i>
+                        <h3 class="text-xl font-bold mb-2">알고리즘 스터디</h3>
+                        <p class="text-slate-400 text-sm">매주 화요일 진행되는 코딩 테스트 대비 알고리즘 스터디 자료를 공유합니다.</p>
+                    </div>
+                    <div class="glass p-6 rounded-2xl border-t-4 border-purple-500">
+                        <i class="fas fa-laptop-code text-3xl text-purple-400 mb-4"></i>
+                        <h3 class="text-xl font-bold mb-2">웹/앱 프로젝트</h3>
+                        <p class="text-slate-400 text-sm">팀을 구성하여 실제 서비스 가능한 수준의 웹/앱 애플리케이션을 개발합니다.</p>
+                    </div>
+                    <div class="glass p-6 rounded-2xl border-t-4 border-blue-500">
+                        <i class="fas fa-users text-3xl text-blue-400 mb-4"></i>
+                        <h3 class="text-xl font-bold mb-2">네트워킹 & MT</h3>
+                        <p class="text-slate-400 text-sm">개발 지식 공유 세미나와 친목 도모를 위한 MT 등 다양한 활동을 진행합니다.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Posters Section -->
+            <section id="posters" class="section-content">
+                <div class="flex justify-between items-end mb-8 border-b border-slate-700 pb-4">
+                    <div>
+                        <h2 class="text-3xl font-bold text-white mb-2">동아리 포스터</h2>
+                        <p class="text-slate-400">역전파의 역대 리크루팅 및 행사 포스터 아카이브</p>
+                    </div>
+                    <button onclick="openModal('poster-modal')" class="bg-slate-700 hover:bg-slate-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2">
+                        <i class="fas fa-plus"></i> 포스터 추가
+                    </button>
+                </div>
+                
+                <div id="posters-grid" class="masonry-grid">
+                    <!-- Posters will be injected here via JS -->
+                </div>
+            </section>
+
+            <!-- Application & Attendance Section -->
+            <section id="links" class="section-content">
+                <h2 class="text-3xl font-bold text-white mb-8 border-b border-slate-700 pb-4">지원서 및 출석 관리</h2>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <!-- Application Card -->
+                    <div class="glass rounded-2xl p-8 hover:border-indigo-500 transition-colors border border-transparent">
+                        <div class="w-16 h-16 bg-indigo-500/20 rounded-2xl flex items-center justify-center mb-6">
+                            <i class="fas fa-file-signature text-3xl text-indigo-400"></i>
+                        </div>
+                        <h3 class="text-2xl font-bold mb-3">신입 부원 지원서</h3>
+                        <p class="text-slate-400 mb-6">역전파와 함께 성장할 새로운 멤버를 모집합니다. 지원 기간을 확인하고 폼을 작성해주세요.</p>
+                        <a href="#" class="inline-block w-full text-center bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-xl font-semibold transition-colors">
+                            지원서 작성하러 가기 (Google Form) <i class="fas fa-external-link-alt ml-2 text-sm"></i>
+                        </a>
+                    </div>
+                    
+                    <!-- Attendance Card -->
+                    <div class="glass rounded-2xl p-8 hover:border-emerald-500 transition-colors border border-transparent">
+                        <div class="w-16 h-16 bg-emerald-500/20 rounded-2xl flex items-center justify-center mb-6">
+                            <i class="fas fa-calendar-check text-3xl text-emerald-400"></i>
+                        </div>
+                        <h3 class="text-2xl font-bold mb-3">정규 세션 출석 체크</h3>
+                        <p class="text-slate-400 mb-6">매주 진행되는 정규 활동 및 스터디 출석을 체크하는 공간입니다. 비밀번호가 필요할 수 있습니다.</p>
+                        <a href="#" class="inline-block w-full text-center bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-xl font-semibold transition-colors">
+                            출석 체크 사이트 이동 <i class="fas fa-external-link-alt ml-2 text-sm"></i>
+                        </a>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Activities Section -->
+            <section id="activities" class="section-content">
+                <div class="flex justify-between items-end mb-8 border-b border-slate-700 pb-4">
+                    <div>
+                        <h2 class="text-3xl font-bold text-white mb-2">활동 기록 & 추억</h2>
+                        <p class="text-slate-400">우리가 함께한 소중한 순간들을 기록합니다.</p>
+                    </div>
+                    <button onclick="openModal('activity-modal')" class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 shadow-lg shadow-indigo-600/30">
+                        <i class="fas fa-camera"></i> 추억 올리기
+                    </button>
+                </div>
+                
+                <div id="activities-grid" class="masonry-grid">
+                    <!-- Activities will be injected here via JS -->
+                </div>
+            </section>
+
+            <!-- Resources Section -->
+            <section id="resources" class="section-content">
+                <div class="flex justify-between items-end mb-8 border-b border-slate-700 pb-4">
+                    <div>
+                        <h2 class="text-3xl font-bold text-white mb-2">도움 되는 자료실</h2>
+                        <p class="text-slate-400">코딩 학습, 프로젝트 개발에 유용한 링크와 파일들을 공유합니다.</p>
+                    </div>
+                    <button onclick="openModal('resource-modal')" class="bg-slate-700 hover:bg-slate-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2">
+                        <i class="fas fa-link"></i> 자료 추가
+                    </button>
+                </div>
+                
+                <div class="glass rounded-xl overflow-hidden">
+                    <ul id="resources-list" class="divide-y divide-slate-700">
+                        <!-- Resources will be injected here via JS -->
+                    </ul>
+                </div>
+            </section>
+        </main>
+        
+        <!-- Footer -->
+        <footer class="border-t border-slate-800 mt-auto py-8 text-center text-slate-500 text-sm">
+            <p>&copy; 2026 역전파(Backpropagation) Coding Club. All rights reserved.</p>
+            <p class="mt-2 text-xs">Developed in Canvas Environment</p>
+        </footer>
+    </div>
+
+    <!-- Modals -->
+    <!-- Add Poster Modal -->
+    <div id="poster-modal" class="fixed inset-0 z-50 hidden bg-black/60 flex items-center justify-center backdrop-blur-sm p-4">
+        <div class="bg-slate-800 border border-slate-700 p-6 rounded-2xl w-full max-w-md shadow-2xl slide-up relative">
+            <button onclick="closeModal('poster-modal')" class="absolute top-4 right-4 text-slate-400 hover:text-white"><i class="fas fa-times text-xl"></i></button>
+            <h3 class="text-xl font-bold mb-4">새 포스터 추가</h3>
+            <form id="poster-form" class="space-y-4">
+                <div>
+                    <label class="block text-sm text-slate-300 mb-1">제목 (예: 2026년 1학기 신입부원 모집)</label>
+                    <input type="text" id="poster-title" required class="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-sm text-slate-300 mb-1">이미지 파일</label>
+                    <input type="file" id="poster-file" accept="image/*" required class="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-slate-400 text-sm file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700">
+                </div>
+                <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2 rounded-lg font-medium mt-4">저장하기</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Add Activity Modal -->
+    <div id="activity-modal" class="fixed inset-0 z-50 hidden bg-black/60 flex items-center justify-center backdrop-blur-sm p-4">
+        <div class="bg-slate-800 border border-slate-700 p-6 rounded-2xl w-full max-w-md shadow-2xl slide-up relative">
+            <button onclick="closeModal('activity-modal')" class="absolute top-4 right-4 text-slate-400 hover:text-white"><i class="fas fa-times text-xl"></i></button>
+            <h3 class="text-xl font-bold mb-4">추억 기록하기</h3>
+            <form id="activity-form" class="space-y-4">
+                <div>
+                    <label class="block text-sm text-slate-300 mb-1">사진 첨부</label>
+                    <input type="file" id="activity-file" accept="image/*" required class="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-slate-400 text-sm file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-600 file:text-white hover:file:bg-indigo-700">
+                </div>
+                <div>
+                    <label class="block text-sm text-slate-300 mb-1">내용 작성</label>
+                    <textarea id="activity-desc" rows="3" required placeholder="어떤 활동이었나요?" class="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-white focus:outline-none focus:border-indigo-500 resize-none"></textarea>
+                </div>
+                <div>
+                    <label class="block text-sm text-slate-300 mb-1">작성자 (선택)</label>
+                    <input type="text" id="activity-author" placeholder="이름 또는 기수" class="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2 rounded-lg font-medium mt-4">업로드</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Add Resource Modal -->
+    <div id="resource-modal" class="fixed inset-0 z-50 hidden bg-black/60 flex items-center justify-center backdrop-blur-sm p-4">
+        <div class="bg-slate-800 border border-slate-700 p-6 rounded-2xl w-full max-w-md shadow-2xl slide-up relative">
+            <button onclick="closeModal('resource-modal')" class="absolute top-4 right-4 text-slate-400 hover:text-white"><i class="fas fa-times text-xl"></i></button>
+            <h3 class="text-xl font-bold mb-4">도움 되는 자료 추가</h3>
+            <form id="resource-form" class="space-y-4">
+                <div>
+                    <label class="block text-sm text-slate-300 mb-1">자료 제목</label>
+                    <input type="text" id="resource-title" required placeholder="예: 초보자를 위한 Git/GitHub 가이드" class="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-sm text-slate-300 mb-1">카테고리</label>
+                    <select id="resource-category" class="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-white focus:outline-none focus:border-indigo-500">
+                        <option value="link">웹사이트 링크</option>
+                        <option value="code">코드 스니펫</option>
+                        <option value="tip">개발 꿀팁</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm text-slate-300 mb-1">URL 또는 내용</label>
+                    <textarea id="resource-content" rows="3" required placeholder="링크 주소나 설명을 적어주세요." class="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-white focus:outline-none focus:border-indigo-500 resize-none"></textarea>
+                </div>
+                <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-2 rounded-lg font-medium mt-4">공유하기</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // Constants
+        const CORRECT_PASSWORD = "jh12345678!";
+        
+        // Mock Data State (In-memory for single session)
+        let state = {
+            posters: [
+                { id: 1, title: '2025 2학기 리크루팅', image: 'https://placehold.co/600x800/1e293b/a5b4fc?text=Backpropagation\n2025+Fall+Recruiting', date: '2025-08-20' },
+                { id: 2, title: '제 1회 역전파 해커톤', image: 'https://placehold.co/600x800/312e81/c7d2fe?text=1st+Hackathon', date: '2025-11-05' }
+            ],
+            activities: [
+                { id: 1, desc: '첫 오프라인 모임! 다들 반가웠어요 😊', image: 'https://placehold.co/600x400/0f172a/94a3b8?text=First+Meeting', author: '운영진', date: '2025-09-02' },
+                { id: 2, desc: '밤샘 해커톤 중... 디버깅 지옥 ㅠ', image: 'https://placehold.co/600x600/020617/cbd5e1?text=Coding+All+Night', author: '지훈', date: '2025-11-06' }
+            ],
+            resources: [
+                { id: 1, title: '리액트 공식 문서 완벽 가이드', category: 'link', content: 'https://react.dev', date: '2025-09-10' },
+                { id: 2, title: '자주 쓰는 Git 명령어 모음', category: 'tip', content: 'git commit --amend\ngit rebase -i HEAD~3\n등등 꼭 알아두면 좋은 명령어들!', date: '2025-10-15' }
+            ]
+        };
+
+        // Login Logic
+        const loginForm = document.getElementById('login-form');
+        const passwordInput = document.getElementById('password-input');
+        const loginError = document.getElementById('login-error');
+        const loginScreen = document.getElementById('login-screen');
+        const mainApp = document.getElementById('main-app');
+
+        loginForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            if (passwordInput.value === CORRECT_PASSWORD) {
+                // Success
+                loginError.classList.add('hidden');
+                loginScreen.classList.add('opacity-0');
+                
+                setTimeout(() => {
+                    loginScreen.classList.add('hidden');
+                    mainApp.classList.remove('hidden');
+                    mainApp.classList.add('flex');
+                    renderAll(); // Initial render
+                }, 500);
+            } else {
+                // Fail
+                loginError.classList.remove('hidden');
+                passwordInput.classList.add('border-red-500');
+                passwordInput.value = '';
+                
+                // Shake effect
+                loginScreen.querySelector('.glass').style.transform = 'translateX(-10px)';
+                setTimeout(() => loginScreen.querySelector('.glass').style.transform = 'translateX(10px)', 100);
+                setTimeout(() => loginScreen.querySelector('.glass').style.transform = 'translateX(0)', 200);
+            }
+        });
+
+        // Navigation Logic
+        const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+        const mobileMenu = document.getElementById('mobile-menu');
+
+        mobileMenuBtn.addEventListener('click', () => {
+            mobileMenu.classList.toggle('hidden');
+        });
+
+        function switchTab(tabId) {
+            // Update active state in desktop nav
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                if(btn.dataset.target === tabId) {
+                    btn.classList.add('bg-slate-700', 'text-white');
+                    btn.classList.remove('text-slate-400', 'bg-transparent');
+                } else {
+                    btn.classList.remove('bg-slate-700', 'text-white');
+                    btn.classList.add('text-slate-400', 'bg-transparent');
+                }
+            });
+
+            // Update active state in mobile nav
+            document.querySelectorAll('.mobile-nav-btn').forEach(btn => {
+                if(btn.dataset.target === tabId) {
+                    btn.classList.add('text-indigo-400');
+                } else {
+                    btn.classList.remove('text-indigo-400');
+                }
+            });
+
+            // Hide all sections, show target
+            document.querySelectorAll('.section-content').forEach(section => {
+                section.classList.remove('active');
+            });
+            document.getElementById(tabId).classList.add('active');
+
+            // Close mobile menu if open
+            mobileMenu.classList.add('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // Attach listeners to nav buttons
+        document.querySelectorAll('.nav-btn, .mobile-nav-btn').forEach(btn => {
+            btn.addEventListener('click', () => switchTab(btn.dataset.target));
+        });
+
+        // Modal Logic
+        function openModal(modalId) {
+            document.getElementById(modalId).classList.remove('hidden');
+        }
+
+        function closeModal(modalId) {
+            document.getElementById(modalId).classList.add('hidden');
+        }
+
+        // Util: Convert file to Base64 (for local in-memory storage)
+        function getBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = error => reject(error);
+            });
+        }
+        
+        // Util: Get Today's Date String
+        function getToday() {
+            const today = new Date();
+            return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+        }
+
+        // Forms Submission Logic
+        
+        // 1. Poster Form
+        document.getElementById('poster-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const title = document.getElementById('poster-title').value;
+            const fileInput = document.getElementById('poster-file');
+            
+            if (fileInput.files.length > 0) {
+                const base64Image = await getBase64(fileInput.files[0]);
+                state.posters.unshift({ // Add to beginning
+                    id: Date.now(),
+                    title: title,
+                    image: base64Image,
+                    date: getToday()
+                });
+                renderPosters();
+                closeModal('poster-modal');
+                e.target.reset();
+            }
+        });
+
+        // 2. Activity Form
+        document.getElementById('activity-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const desc = document.getElementById('activity-desc').value;
+            const author = document.getElementById('activity-author').value || '익명';
+            const fileInput = document.getElementById('activity-file');
+            
+            if (fileInput.files.length > 0) {
+                const base64Image = await getBase64(fileInput.files[0]);
+                state.activities.unshift({
+                    id: Date.now(),
+                    desc: desc,
+                    image: base64Image,
+                    author: author,
+                    date: getToday()
+                });
+                renderActivities();
+                closeModal('activity-modal');
+                e.target.reset();
+            }
+        });
+
+        // 3. Resource Form
+        document.getElementById('resource-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const title = document.getElementById('resource-title').value;
+            const category = document.getElementById('resource-category').value;
+            const content = document.getElementById('resource-content').value;
+            
+            state.resources.unshift({
+                id: Date.now(),
+                title: title,
+                category: category,
+                content: content,
+                date: getToday()
+            });
+            renderResources();
+            closeModal('resource-modal');
+            e.target.reset();
+        });
+
+        // Rendering Logic
+        
+        function renderPosters() {
+            const container = document.getElementById('posters-grid');
+            container.innerHTML = '';
+            
+            if (state.posters.length === 0) {
+                container.innerHTML = `<p class="text-slate-500 col-span-full text-center py-10">등록된 포스터가 없습니다.</p>`;
+                return;
+            }
+
+            state.posters.forEach(poster => {
+                const el = document.createElement('div');
+                el.className = 'glass rounded-xl overflow-hidden group hover:border-indigo-500 transition-colors border border-transparent relative';
+                el.innerHTML = `
+                    <div class="relative overflow-hidden aspect-[3/4]">
+                        <img src="${poster.image}" alt="${poster.title}" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105">
+                        <div class="absolute inset-0 bg-gradient-to-t from-slate-900 via-transparent to-transparent opacity-80 group-hover:opacity-90 transition-opacity"></div>
+                        
+                        <!-- 다운로드 버튼 추가 -->
+                        <button onclick="downloadPoster(${poster.id})" class="absolute top-4 right-4 bg-slate-800/80 hover:bg-indigo-600 text-white w-10 h-10 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 transform translate-y-2 group-hover:translate-y-0 z-10 shadow-lg backdrop-blur-sm" title="포스터 다운로드">
+                            <i class="fas fa-download"></i>
+                        </button>
+                        
+                        <div class="absolute bottom-0 left-0 p-4 w-full z-10">
+                            <h4 class="text-lg font-bold text-white truncate">${poster.title}</h4>
+                            <p class="text-xs text-slate-300 mt-1"><i class="far fa-calendar-alt mr-1"></i>${poster.date}</p>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(el);
+            });
+        }
+
+        // 포스터 다운로드 함수 추가
+        function downloadPoster(id) {
+            const poster = state.posters.find(p => p.id === id);
+            if (!poster) return;
+            
+            const link = document.createElement('a');
+            link.href = poster.image;
+            link.download = `${poster.title}_역전파.png`; // 다운로드될 파일명
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function renderActivities() {
+            const container = document.getElementById('activities-grid');
+            container.innerHTML = '';
+
+            if (state.activities.length === 0) {
+                container.innerHTML = `<p class="text-slate-500 col-span-full text-center py-10">아직 기록된 추억이 없습니다.</p>`;
+                return;
+            }
+
+            state.activities.forEach(activity => {
+                const el = document.createElement('div');
+                el.className = 'glass rounded-xl overflow-hidden group';
+                el.innerHTML = `
+                    <div class="relative overflow-hidden aspect-video">
+                        <img src="${activity.image}" alt="Activity Image" class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105">
+                    </div>
+                    <div class="p-4">
+                        <p class="text-slate-200 text-sm mb-3 leading-relaxed">${activity.desc.replace(/\n/g, '<br>')}</p>
+                        <div class="flex justify-between items-center text-xs text-slate-400 border-t border-slate-700 pt-3">
+                            <span><i class="fas fa-user-edit mr-1"></i>${activity.author}</span>
+                            <span>${activity.date}</span>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(el);
+            });
+        }
+
+        function renderResources() {
+            const container = document.getElementById('resources-list');
+            container.innerHTML = '';
+
+            if (state.resources.length === 0) {
+                container.innerHTML = `<li class="p-6 text-center text-slate-500">등록된 자료가 없습니다.</li>`;
+                return;
+            }
+
+            const getIcon = (cat) => {
+                if(cat === 'link') return '<i class="fas fa-link text-blue-400"></i>';
+                if(cat === 'code') return '<i class="fas fa-code text-orange-400"></i>';
+                return '<i class="fas fa-lightbulb text-yellow-400"></i>';
+            };
+
+            state.resources.forEach(res => {
+                const isLink = res.content.startsWith('http');
+                const contentHtml = isLink 
+                    ? `<a href="${res.content}" target="_blank" class="text-indigo-400 hover:underline text-sm break-all">${res.content} <i class="fas fa-external-link-alt text-xs ml-1"></i></a>`
+                    : `<div class="bg-slate-900 p-3 rounded-lg text-sm text-slate-300 font-mono mt-2 whitespace-pre-wrap">${res.content}</div>`;
+
+                const li = document.createElement('li');
+                li.className = 'p-5 hover:bg-slate-800/50 transition-colors';
+                li.innerHTML = `
+                    <div class="flex items-start gap-4">
+                        <div class="mt-1 bg-slate-800 p-2 rounded-lg border border-slate-700">
+                            ${getIcon(res.category)}
+                        </div>
+                        <div class="flex-grow">
+                            <div class="flex justify-between items-start mb-1">
+                                <h4 class="text-white font-semibold">${res.title}</h4>
+                                <span class="text-xs text-slate-500 whitespace-nowrap ml-4">${res.date}</span>
+                            </div>
+                            ${contentHtml}
+                        </div>
+                    </div>
+                `;
+                container.appendChild(li);
+            });
+        }
+
+        function renderAll() {
+            renderPosters();
+            renderActivities();
+            renderResources();
+            // Initialize tab manually
+            document.querySelector('.nav-btn[data-target="home"]').classList.add('bg-slate-700', 'text-white');
+            document.querySelector('.nav-btn[data-target="home"]').classList.remove('text-slate-400');
+        }
+
+    </script>
+</body>
+</html>
